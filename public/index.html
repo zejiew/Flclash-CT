@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FL Clash 网络规则快速编辑器</title>
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="dropOverlay" class="drop-overlay hidden">
+    <div class="drop-overlay-box">
+      <div class="drop-overlay-icon">📥</div>
+      <h3>松开鼠标即可导入</h3>
+      <p>支持拖入桌面快捷方式 (<code>.lnk</code>)、应用程序 (<code>.exe</code>) 或 FL Clash 配置 (<code>.yaml</code>)</p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <img src="/icon.png" alt="FL Clash" class="brand-img" />
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>FL Clash 规则快速编辑器</h1>
+            <div class="profile-switcher" title="切换场景方案">
+              <select id="profileSelect" class="select select-xs"></select>
+              <button id="btnManageWorkspaces" class="btn btn-xs btn-ghost" title="管理场景方案">方案</button>
+            </div>
+          </div>
+          <p class="subtitle">拖入桌面图标直连 · 实时连接抓包 · 命中模拟 · 进阶覆写</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnConnections" class="btn btn-sm btn-accent" title="连接本地 FL Clash 查看实时联网，一键排除">📡 实时连接</button>
+        <button id="btnSimulator" class="btn btn-sm btn-ghost" title="模拟测试网址或程序最终命中哪条规则">🧪 命中测试</button>
+        <button id="btnOverrides" class="btn btn-sm btn-ghost" title="配置 fake-ip-filter / TUN 路由排除 / 嗅探跳过">⚙️ 进阶覆写 <span id="overrideBadge" class="mini-pill hidden">0</span></button>
+        <button id="btnProviders" class="btn btn-sm btn-ghost" title="管理社区远程规则集 rule-providers">🌐 规则集 <span id="providerBadge" class="mini-pill hidden">0</span></button>
+        <button id="btnPresets" class="btn btn-sm btn-ghost" title="一键添加常用排除规则">📦 预设</button>
+        <button id="btnScanProfiles" class="btn btn-sm btn-ghost" title="自动检测本地 FL Clash 配置">🔍 检测配置</button>
+        <button id="btnOpenYaml" class="btn btn-sm btn-secondary" title="打开本地 YAML 配置文件">📂 YAML</button>
+        <button id="btnBackups" class="btn btn-sm btn-ghost" title="查看与回滚 YAML 历史备份">🕒 备份</button>
+        <button id="btnSettings" class="btn btn-icon" title="托盘与快捷键设置">⚙</button>
+        <button id="btnTheme" class="btn btn-icon" title="切换明暗主题">🌓</button>
+      </div>
+    </header>
+
+    <!-- Loaded YAML Banner -->
+    <div id="yamlBanner" class="yaml-banner hidden">
+      <div class="yaml-banner-info">
+        <span class="badge badge-info">已关联 YAML</span>
+        <code id="yamlBannerPath"></code>
+      </div>
+      <div class="yaml-banner-actions">
+        <button id="btnSaveYamlPrepend" class="btn btn-sm btn-secondary" title="将当前启用规则插入到原文件 rules 顶部，并自动创建快照备份">⬆️ 前置写入</button>
+        <button id="btnSaveYamlReplace" class="btn btn-sm btn-primary" title="用当前启用规则替换原文件 rules 段，并自动创建快照备份">💾 覆写保存</button>
+        <button id="btnSaveAndReload" class="btn btn-sm btn-success" title="保存并调用 FL Clash 控制接口立即热重载">🔄 保存并热重载</button>
+        <button id="btnCloseYaml" class="btn btn-sm btn-ghost">断开</button>
+      </div>
+    </div>
+
+    <!-- Main 2-Column Layout -->
+    <main class="workspace">
+      <!-- Left: Quick Add + Rules List -->
+      <section class="panel panel-left">
+        <!-- Quick Add Card -->
+        <div class="card quick-add-card">
+          <div class="card-header">
+            <h2>快速添加规则</h2>
+            <span id="smartHint" class="smart-hint">粘贴网址/域名/IP/程序名，或直接将桌面图标 (.lnk/.exe) 拖进窗口</span>
+          </div>
+
+          <div class="quick-input-row">
+            <input
+              id="inputValue"
+              type="text"
+              class="input input-lg"
+              placeholder="例如：https://www.bilibili.com、WeChat.exe、192.168.1.0/24"
+              autocomplete="off"
+            />
+            <button id="btnAddRule" class="btn btn-primary btn-lg">＋ 添加</button>
+          </div>
+
+          <div class="quick-options-row">
+            <label class="field">
+              <span>规则类型</span>
+              <select id="selectType" class="select">
+                <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX (域名后缀)</option>
+                <option value="DOMAIN">DOMAIN (完整域名)</option>
+                <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD (域名关键词)</option>
+                <option value="PROCESS-NAME">PROCESS-NAME (程序名 .exe)</option>
+                <option value="PROCESS-PATH">PROCESS-PATH (程序完整路径)</option>
+                <option value="IP-CIDR">IP-CIDR (IPv4 网段)</option>
+                <option value="IP-CIDR6">IP-CIDR6 (IPv6 网段)</option>
+                <option value="DST-PORT">DST-PORT (目标端口)</option>
+                <option value="GEOSITE">GEOSITE (域名集)</option>
+                <option value="GEOIP">GEOIP (国家 IP)</option>
+                <option value="RULE-SET">RULE-SET (远程规则集)</option>
+                <option value="MATCH">MATCH (兜底规则)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>执行策略</span>
+              <div class="policy-combo">
+                <select id="selectPolicy" class="select"></select>
+                <input id="inputCustomPolicy" type="text" class="input hidden" placeholder="输入策略组名" />
+              </div>
+            </label>
+
+            <label class="field">
+              <span>所属分组</span>
+              <input id="inputGroup" type="text" class="input" list="groupDatalist" placeholder="默认分组" />
+              <datalist id="groupDatalist"></datalist>
+            </label>
+
+            <label class="field">
+              <span>备注 (可选)</span>
+              <input id="inputNote" type="text" class="input" placeholder="如：公司内网 / 游戏直连" />
+            </label>
+
+            <label class="checkbox-field" id="noResolveWrap" title="IP 规则推荐勾选 no-resolve，避免触发 DNS 解析">
+              <input id="checkNoResolve" type="checkbox" checked />
+              <span>no-resolve</span>
+            </label>
+          </div>
+
+          <div class="quick-tools-row">
+            <button id="btnScanProcs" class="btn btn-sm btn-outline">🖥️ 选择本机程序</button>
+            <button id="btnPickExe" class="btn btn-sm btn-outline">📁 浏览 .exe / .lnk</button>
+            <button id="btnBatchModal" class="btn btn-sm btn-outline">📋 批量导入</button>
+            <button id="btnClipboardCapture" class="btn btn-sm btn-outline" title="读取剪贴板中的网址或程序 (全局快捷键 Ctrl+Alt+E)">📎 剪贴板识别</button>
+            <div class="spacer"></div>
+            <label class="toggle-inline" title="自动识别输入内容并切换规则类型">
+              <input id="checkAutoDetect" type="checkbox" checked />
+              <span>智能识别</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Rules List Card -->
+        <div class="card rules-card">
+          <div class="card-header rules-toolbar">
+            <div class="rules-title-group">
+              <h2>规则列表</h2>
+              <span id="ruleCountBadge" class="count-pill">0 条</span>
+              <button id="conflictBadge" class="conflict-pill hidden" title="点击仅显示存在冲突或语法异常的规则">⚠️ 0 条异常</button>
+              <div class="undo-group">
+                <button id="btnUndo" class="btn btn-xs btn-ghost" title="撤销 (Ctrl+Z)" disabled>↶</button>
+                <button id="btnRedo" class="btn btn-xs btn-ghost" title="重做 (Ctrl+Y)" disabled>↷</button>
+              </div>
+            </div>
+
+            <div class="rules-filters">
+              <input id="searchRules" type="text" class="input input-sm" placeholder="搜索规则/分组/备注..." />
+              <select id="filterCategory" class="select select-sm">
+                <option value="all">全部类型</option>
+                <option value="domain">网址 / 域名</option>
+                <option value="process">程序 / 进程</option>
+                <option value="ip">IP / 端口</option>
+                <option value="ruleset">规则集</option>
+              </select>
+              <select id="filterPolicy" class="select select-sm">
+                <option value="all">全部策略</option>
+                <option value="DIRECT">DIRECT (排除直连)</option>
+                <option value="PROXY">PROXY (代理)</option>
+                <option value="REJECT">REJECT (拦截)</option>
+              </select>
+              <select id="filterGroup" class="select select-sm">
+                <option value="all">全部分组</option>
+              </select>
+              <button id="btnToggleGroupView" class="btn btn-xs btn-secondary" title="切换列表视图：按优先级排序 / 按分组折叠">📑 分组视图</button>
+            </div>
+          </div>
+
+          <div class="rules-bulk-bar">
+            <span class="hint-text">拖动左侧手柄调整匹配优先级，点击策略徽章快速切换。规则冲突与语法错误会实时标红/标黄。</span>
+            <div class="bulk-actions">
+              <button id="btnDedupe" class="btn btn-xs btn-ghost">去重</button>
+              <button id="btnEnableAll" class="btn btn-xs btn-ghost">全启用</button>
+              <button id="btnClearAll" class="btn btn-xs btn-danger-ghost">清空</button>
+            </div>
+          </div>
+
+          <div id="rulesList" class="rules-list"></div>
+        </div>
+      </section>
+
+      <!-- Right: Live Export Preview -->
+      <section class="panel panel-right">
+        <div class="card preview-card">
+          <div class="card-header">
+            <h2>实时生成与导出</h2>
+            <div class="preview-actions">
+              <button id="btnCopyCode" class="btn btn-sm btn-primary">📋 一键复制</button>
+              <button id="btnDownloadCode" class="btn btn-sm btn-secondary">⬇️ 另存文件</button>
+            </div>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-format="flclash-js">FL Clash 覆写脚本 (.js)</button>
+            <button class="tab" data-format="yaml-full">完整覆写 YAML</button>
+            <button class="tab" data-format="yaml-rules">YAML rules</button>
+            <button class="tab" data-format="rule-provider">payload 规则集</button>
+          </div>
+
+          <div id="jsModeBar" class="sub-bar">
+            <label class="radio-pill">
+              <input type="radio" name="jsMode" value="unshift" checked />
+              <span>前置插入 (推荐，优先于订阅规则)</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="jsMode" value="push" />
+              <span>追加到末尾</span>
+            </label>
+          </div>
+
+          <div id="previewExtrasBar" class="extras-bar hidden"></div>
+
+          <pre id="codePreview" class="code-preview"></pre>
+
+          <div class="usage-tip" id="usageTip">
+            <strong>在 FL Clash 中使用方法：</strong>
+            打开 FL Clash → <strong>配置 / 覆写 (Script)</strong> → 粘贴上方代码并保存启用，订阅更新后你的规则、fake-ip-filter 和远程规则集依然全部生效！
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer Attribution -->
+    <footer class="app-footer">
+      <span>FL Clash 网络规则快速编辑器</span>
+      <span class="footer-credit">构建by星汐&amp;zejiew</span>
+    </footer>
+  </div>
+
+  <!-- Modal 1: Live FL Clash Connections -->
+  <div id="modalConnections" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalConnections"></div>
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <h3>📡 FL Clash 实时连接监控（点谁排除谁）</h3>
+        <button class="btn btn-icon" data-close="modalConnections">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="clash-conn-bar">
+          <input id="clashUrl" type="text" class="input input-sm" placeholder="http://127.0.0.1:9090" />
+          <input id="clashSecret" type="password" class="input input-sm" placeholder="Secret (留空则无密码)" />
+          <button id="btnDetectClash" class="btn btn-sm btn-outline">🔍 自动检测</button>
+          <button id="btnTestClash" class="btn btn-sm btn-secondary">测试连接</button>
+          <button id="btnRefreshConns" class="btn btn-sm btn-primary">🔄 刷新连接</button>
+          <label class="toggle-inline">
+            <input id="checkAutoRefreshConns" type="checkbox" />
+            <span>每 2 秒刷新</span>
+          </label>
+        </div>
+        <div id="clashStatusLine" class="status-line">提示：请确保 FL Clash 已运行并开启外部控制端口（External Controller）。</div>
+        <div class="modal-toolbar">
+          <input id="connSearch" type="text" class="input input-sm" placeholder="筛选进程名、域名、IP 或出口策略..." />
+          <select id="connFilterChain" class="select select-sm">
+            <option value="all">全部出口</option>
+            <option value="proxy">仅看走代理</option>
+            <option value="direct">仅看走直连</option>
+          </select>
+        </div>
+        <div id="connList" class="conn-list">
+          <div class="empty-state">点击「自动检测」或「刷新连接」获取当前活跃网络请求</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Rule Hit Simulator -->
+  <div id="modalSimulator" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalSimulator"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🧪 规则命中模拟器（测试最终走直连还是代理）</h3>
+        <button class="btn btn-icon" data-close="modalSimulator">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">输入要测试的目标网址/域名、程序名、IP 或端口，编辑器将严格按 Clash 从上到下的优先级模拟匹配过程。</p>
+        <div class="sim-grid">
+          <label class="field">
+            <span>网址或域名</span>
+            <input id="simHost" type="text" class="input" placeholder="如：https://www.bilibili.com 或 api.github.com" />
+          </label>
+          <label class="field">
+            <span>程序名或路径</span>
+            <input id="simProcess" type="text" class="input" placeholder="如：WeChat.exe 或 C:\...\Steam.exe" />
+          </label>
+          <label class="field">
+            <span>目标 IP (可选)</span>
+            <input id="simIp" type="text" class="input" placeholder="如：192.168.1.10" />
+          </label>
+          <label class="field">
+            <span>目标端口 (可选)</span>
+            <input id="simPort" type="text" class="input" placeholder="如：443" />
+          </label>
+        </div>
+        <div class="sim-actions">
+          <button id="btnRunSim" class="btn btn-primary">▶ 开始模拟匹配</button>
+        </div>
+        <div id="simResult" class="sim-result">
+          <div class="empty-state">输入上方任意一项并点击「开始模拟匹配」查看结果</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Advanced FL Clash Overrides -->
+  <div id="modalOverrides" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalOverrides"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ FL Clash 进阶覆写（解决加了 DIRECT 仍异常）</h3>
+        <button class="btn btn-icon" data-close="modalOverrides">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="override-section">
+          <div class="override-head">
+            <div>
+              <h4>1. DNS Fake-IP 过滤 (<code>dns.fake-ip-filter</code>)</h4>
+              <p class="hint-text">开启 Fake-IP 模式时，将直连域名加入此列表可避免内网登录页、语音、联机游戏、NTP 异常。</p>
+            </div>
+            <button id="btnPresetFakeIp" class="btn btn-xs btn-outline">＋ 填入常用过滤</button>
+          </div>
+          <label class="checkbox-field">
+            <input id="ovSyncFakeIp" type="checkbox" />
+            <span><strong>自动同步</strong>：将当前所有启用的 <code>DIRECT</code> 域名规则自动写入 <code>fake-ip-filter</code></span>
+          </label>
+          <textarea id="ovFakeIpList" class="textarea" rows="4" placeholder="每行一条，例如：&#10;+.lan&#10;+.local&#10;+.msftconnecttest.com&#10;time.*.com"></textarea>
+        </div>
+
+        <div class="override-section">
+          <div class="override-head">
+            <div>
+              <h4>2. TUN 网卡路由排除 (<code>tun.route-exclude-address</code>)</h4>
+              <p class="hint-text">开启 TUN 模式时，让指定内网/VPN 网段彻底绕过虚拟网卡。</p>
+            </div>
+            <button id="btnPresetTun" class="btn btn-xs btn-outline">＋ 填入常见内网段</button>
+          </div>
+          <label class="checkbox-field">
+            <input id="ovSyncTun" type="checkbox" />
+            <span><strong>自动同步</strong>：将当前所有启用的 <code>DIRECT</code> IP-CIDR 规则自动写入 <code>route-exclude-address</code></span>
+          </label>
+          <textarea id="ovTunList" class="textarea" rows="3" placeholder="每行一个 CIDR 网段，例如：&#10;192.168.0.0/16&#10;10.0.0.0/8"></textarea>
+        </div>
+
+        <div class="override-section">
+          <div class="override-head">
+            <div>
+              <h4>3. 域名嗅探跳过 (<code>sniffer.skip-domain</code>)</h4>
+              <p class="hint-text">跳过特定域名的 TLS/HTTP 嗅探，避免米家、Apple 推送或自签证书服务连接失败。</p>
+            </div>
+            <button id="btnPresetSniffer" class="btn btn-xs btn-outline">＋ 填入常见跳过项</button>
+          </div>
+          <textarea id="ovSnifferList" class="textarea" rows="3" placeholder="每行一条，例如：&#10;Mijia Cloud&#10;+.push.apple.com"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="modalOverrides">取消</button>
+        <button id="btnSaveOverrides" class="btn btn-primary">保存进阶覆写设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Community Rule-Providers -->
+  <div id="modalProviders" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalProviders"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🌐 社区远程规则集 (rule-providers)</h3>
+        <button class="btn btn-icon" data-close="modalProviders">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">勾选或添加远程规则集后，将自动在生成的覆写脚本 / 完整 YAML 中写入 <code>rule-providers</code> 配置，并可一键生成对应的 <code>RULE-SET</code> 规则。</p>
+        <div id="providerCatalog" class="provider-grid"></div>
+        <div class="override-section">
+          <h4>添加自定义远程规则集</h4>
+          <div class="custom-provider-row">
+            <input id="cpName" type="text" class="input input-sm" placeholder="名称 (如 my-direct)" />
+            <select id="cpBehavior" class="select select-sm">
+              <option value="classical">classical</option>
+              <option value="domain">domain</option>
+              <option value="ipcidr">ipcidr</option>
+            </select>
+            <select id="cpPolicy" class="select select-sm">
+              <option value="DIRECT">DIRECT</option>
+              <option value="PROXY">PROXY</option>
+              <option value="REJECT">REJECT</option>
+            </select>
+            <input id="cpUrl" type="text" class="input input-sm" placeholder="https://raw.githubusercontent.com/.../rules.yaml" />
+            <button id="btnAddCustomProvider" class="btn btn-sm btn-primary">添加</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Programs (Running Processes + Installed Apps) -->
+  <div id="modalProcs" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalProcs"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🖥️ 选择本机程序</h3>
+        <button class="btn btn-icon" data-close="modalProcs">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tabs modal-tabs">
+          <button class="tab active" data-proctab="running">正在运行的程序</button>
+          <button class="tab" data-proctab="installed">已安装的软件 (开始菜单/注册表)</button>
+        </div>
+        <div class="modal-toolbar">
+          <input id="procSearch" type="text" class="input" placeholder="搜索程序名、软件名称或路径..." />
+          <select id="procMatchType" class="select select-sm">
+            <option value="PROCESS-NAME">按进程名 (PROCESS-NAME)</option>
+            <option value="PROCESS-PATH">按完整路径 (PROCESS-PATH)</option>
+          </select>
+          <select id="procPolicy" class="select select-sm">
+            <option value="DIRECT">直连排除 (DIRECT)</option>
+            <option value="PROXY">走代理 (PROXY)</option>
+            <option value="REJECT">拒绝联网 (REJECT)</option>
+          </select>
+          <button id="btnRefreshProcs" class="btn btn-sm btn-secondary">🔄 刷新</button>
+        </div>
+        <div id="procList" class="proc-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: Batch Import -->
+  <div id="modalBatch" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalBatch"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>📋 批量粘贴导入规则</h3>
+        <button class="btn btn-icon" data-close="modalBatch">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">每行输入一个网址、域名、IP/网段、程序名，或直接粘贴已有 Clash 规则行。</p>
+        <div class="modal-toolbar">
+          <label class="field-inline">
+            <span>默认策略：</span>
+            <select id="batchPolicy" class="select select-sm"></select>
+          </label>
+          <label class="field-inline">
+            <span>分组：</span>
+            <input id="batchGroup" type="text" class="input input-sm" placeholder="批量导入" />
+          </label>
+          <label class="field-inline">
+            <span>备注：</span>
+            <input id="batchNote" type="text" class="input input-sm" placeholder="可选" />
+          </label>
+        </div>
+        <textarea id="batchTextarea" class="textarea" rows="10" placeholder="https://www.bilibili.com&#10;taobao.com&#10;WeChat.exe&#10;Steam.exe&#10;192.168.0.0/16"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="modalBatch">取消</button>
+        <button id="btnConfirmBatch" class="btn btn-primary">解析并导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: Presets -->
+  <div id="modalPresets" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalPresets"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>📦 常用排除规则预设</h3>
+        <button class="btn btn-icon" data-close="modalPresets">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">点击下方分组卡片即可一键导入对应规则（自动按分组归类并跳过重复项）。</p>
+        <div id="presetGrid" class="preset-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 8: Detected FL Clash Profiles -->
+  <div id="modalProfiles" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalProfiles"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>🔍 检测到的 FL Clash 配置文件</h3>
+        <button class="btn btn-icon" data-close="modalProfiles">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="profilesList" class="profiles-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnBrowseYamlFromModal" class="btn btn-secondary">📂 手动浏览选择...</button>
+        <button class="btn btn-ghost" data-close="modalProfiles">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9: YAML Backup History -->
+  <div id="modalBackups" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalBackups"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>🕒 YAML 写入备份历史与回滚</h3>
+        <button class="btn btn-icon" data-close="modalBackups">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">每次将规则写回本地 YAML 文件时都会自动保存一份时间戳快照，随时可一键还原到任意历史版本。</p>
+        <div id="backupsList" class="profiles-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 10: Workspace / Scenario Profiles Manager -->
+  <div id="modalWorkspaces" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalWorkspaces"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>🗂️ 场景方案管理</h3>
+        <button class="btn btn-icon" data-close="modalWorkspaces">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">可为「办公内网」「游戏加速」「日常家用」等不同场景维护独立的规则集与覆写配置。</p>
+        <div class="modal-toolbar">
+          <input id="newWorkspaceName" type="text" class="input" placeholder="输入新方案名称，如：办公内网模式" />
+          <button id="btnCreateWorkspace" class="btn btn-primary">＋ 新建方案</button>
+        </div>
+        <div id="workspacesList" class="profiles-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 11: Desktop Settings (Tray & Hotkeys) -->
+  <div id="modalSettings" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalSettings"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>⚙ 桌面端与快捷键设置</h3>
+        <button class="btn btn-icon" data-close="modalSettings">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="checkbox-field">
+          <input id="setMinimizeToTray" type="checkbox" checked />
+          <span>点击右上角关闭按钮时最小化到系统托盘（不退出程序）</span>
+        </label>
+        <label class="checkbox-field">
+          <input id="setHotkeyEnabled" type="checkbox" checked />
+          <span>启用全局快捷键（随时呼出或捕获剪贴板）</span>
+        </label>
+        <div class="hotkey-card">
+          <div><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> <span>显示 / 隐藏主窗口</span></div>
+          <div><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd> <span>呼出窗口并自动识别剪贴板里的网址/程序</span></div>
+          <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd> <span>撤销 / 重做规则编辑</span></div>
+        </div>
+        <div class="about-credit">
+          FL Clash 网络规则快速编辑器 · <strong>构建by星汐&amp;zejiew</strong>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnQuitApp" class="btn btn-danger-ghost">彻底退出程序</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" data-close="modalSettings">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 12: Edit Single Rule -->
+  <div id="modalEdit" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalEdit"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>✎ 编辑规则</h3>
+        <button class="btn btn-icon" data-close="modalEdit">✕</button>
+      </div>
+      <div class="modal-body edit-form">
+        <label class="field">
+          <span>规则类型</span>
+          <select id="editType" class="select">
+            <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX (域名后缀)</option>
+            <option value="DOMAIN">DOMAIN (完整域名)</option>
+            <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD (域名关键词)</option>
+            <option value="PROCESS-NAME">PROCESS-NAME (程序名 .exe)</option>
+            <option value="PROCESS-PATH">PROCESS-PATH (程序完整路径)</option>
+            <option value="IP-CIDR">IP-CIDR (IPv4 网段)</option>
+            <option value="IP-CIDR6">IP-CIDR6 (IPv6 网段)</option>
+            <option value="DST-PORT">DST-PORT (目标端口)</option>
+            <option value="GEOSITE">GEOSITE (域名集)</option>
+            <option value="GEOIP">GEOIP (国家 IP)</option>
+            <option value="RULE-SET">RULE-SET (远程规则集)</option>
+            <option value="MATCH">MATCH (兜底规则)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>匹配值（网址 / 域名 / 程序 / IP）</span>
+          <input id="editValue" type="text" class="input" />
+        </label>
+        <label class="field">
+          <span>执行策略</span>
+          <input id="editPolicy" type="text" class="input" list="policyDatalist" />
+          <datalist id="policyDatalist"></datalist>
+        </label>
+        <label class="field">
+          <span>所属分组</span>
+          <input id="editGroup" type="text" class="input" list="groupDatalist" />
+        </label>
+        <label class="field">
+          <span>备注</span>
+          <input id="editNote" type="text" class="input" />
+        </label>
+        <label class="checkbox-field">
+          <input id="editNoResolve" type="checkbox" />
+          <span>附加 no-resolve（仅 IP/GEOIP 有效）</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="modalEdit">取消</button>
+        <button id="btnConfirmEdit" class="btn btn-primary">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
